@@ -703,12 +703,12 @@
       state.keys[e.key] = false;
     });
 
-    // Auto-fire when holding space
+    // Auto-fire continuously
     setInterval(() => {
-      if (state.keys[' '] && !state.gameOver) {
+      if (!state.gameOver) {
         shootLaser();
       }
-    }, 50);
+    }, 200);
 
     // Mouse events
     document.addEventListener('mousemove', (e) => {
@@ -753,15 +753,6 @@
         }
       }
     });
-
-    // Auto-shoot on mobile
-    if (state.isMobile) {
-      setInterval(() => {
-        if (!state.gameOver && state.touchId !== null) {
-          shootLaser();
-        }
-      }, 200);
-    }
 
     // Initialize
     resetCanvas();
