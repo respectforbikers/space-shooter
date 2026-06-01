@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Warp Speed - Space Shooter</title>
+  <style>
+    :root {
+      --bg-1: #01030b;
+      --bg-2: #061020;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      width: 100%; height: 100%; margin: 0; overflow: hidden;
+      background: radial-gradient(circle at 50% 50%, rgba(110,170,255,0.06), transparent 18%),
+                  radial-gradient(circle at 50% 50%, rgba(255,255,255,0.03), transparent 34%),
+                  linear-gradient(180deg, var(--bg-2), var(--bg-1) 68%, #000 100%);
+      font-family: "Trebuchet MS", sans-serif;
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    .scene {
+      position: relative; width: 100vw; height: 100vh; overflow: hidden;
+      background: radial-gradient(circle at center, rgba(128,210,255,0.05), transparent 16%),
+                  radial-gradient(circle at center, rgba(255,255,255,0.02), transparent 42%);
+    }
+    canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .speed-glow, .vignette { position: absolute; inset: 0; pointer-events: none; }
+    .speed-glow {
+      display: none;
+    }
+    .vignette {
+      background: radial-gradient(circle at center, transparent 34%, rgba(0,0,0,0.18) 64%, rgba(0,0,0,0.7) 100%);
+      z-index: 5;
+    }
+    .ship-wrap {
+      position: absolute; width: 0; height: 0; z-index: 4; pointer-events: none;
+      will-change: left, top;
+    }
+    .ship-align {
+      position: absolute; left: 0; top: 0;
+      transform: translate(-50%, -50%);
+      width: min(14vw, 90px);
+      aspect-ratio: 1 / 1.25;
+    }
+    .ship-rotate {
+      width: 100%; height: 100%;
+      will-change: transform;
+    }
+    .ship {
+      position: relative; width: 100%; height: 100%;
+      filter: drop-shadow(0 0 12px rgba(110,200,255,0.15)) drop-shadow(0 0 20px rgba(110,200,255,0.3));
+    }
+    .engine-flare {
+      position: absolute; left: 50%; bottom: -4%;
+      width: 85%; height: 38%;
+      transform: translateX(-50%);
+      background: radial-gradient(circle at 50% 20%, rgba(255,255,255,0.5), rgba(140,236,255,0.25) 34%, rgba(80,170,255,0.05) 65%, transparent 82%);
+      filter: blur(16px); opacity: 0.5;
+    }
+    .ship svg { width: 100%; height: 100%; overflow: visible; }
+    .enemy {
+      position: absolute;
+      width: min(12vw, 80px);
+      aspect-ratio: 1 / 1;
+      z-index: 3;
+      pointer-events: none;
+    }
+    .laser {
+      position: absolute;
+      width: 6px;
+      height: 25px;
+      z-index: 3;
+      pointer-events: none;
+      filter: blur(0.5px);
+    }
+    .laser::before {
+      content: '';
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(to bottom, #ffffff, #00ffff, #0088ff);
+      box-shadow: 0 0 10px #0ff, 0 0 20px #0ff, 0 0 30px #0ff;
+      border-radius: 50%;
+    }
+    .laser::after {
+      content: '';
+      position: absolute;
+      width: 12px;
+      height: 12px;
+      background: radial-gradient(circle, #ffffff, #00ffff, transparent);
+      border-radius: 50%;
+      top: -3px;
+      left: -3px;
+      box-shadow: 0 0 15px #0ff;
+    }
+    .enemy-laser {
+      width: 5px;
+      height: 20px;
+    }
+    .enemy-laser::before {
+      background: linear-gradient(to bottom, #ffffff, #ff0000, #ff4400);
+      box-shadow: 0 0 10px #f00, 0 0 20px #f00;
+    }
+    .enemy-laser::after {
+      background: radial-gradient(circle, #ffffff, #ff0000, transparent);
+      box-shadow: 0 0 15px #f00;
+    }
+    .explosion {
+      position: absolute;
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #fff, #ff8800, #ff0000, transparent);
+      z-index: 10;
+      pointer-events: none;
+      animation: explode 0.5s ease-out forwards;
+    }
+    @keyframes explode {
+      0% { transform: scale(0.5); opacity: 1; }
+      100% { transform: scale(2); opacity: 0; }
+    }
+    @keyframes hit-flash {
+      0% { filter: brightness(1); }
+      50% { filter: brightness(3) saturate(2); }
+      100% { filter: brightness(1); }
+    }
+    @keyframes hit-shake {
+      0%, 100% { transform: translate(0, 0); }
+      25% { transform: translate(-3px, 2px); }
+      50% { transform: translate(3px, -2px); }
+      75% { transform: translate(-2px, -3px); }
+    }
+    .hit-impact {
+      position: absolute;
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #fff, #0ff, transparent);
+      z-index: 10;
+      pointer-events: none;
+      animation: explode 0.3s ease-out forwards;
+    }
+    .hud {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      color: #0ff;
+      font-size: 18px;
+      z-index: 10;
+      text-shadow: 0 0 10px #0ff;
+      pointer-events: none;
+    }
+    .game-over {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      color: #f00;
+      font-size: 48px;
+      font-weight: bold;
+      text-shadow: 0 0 20px #f00;
+      z-index: 20;
+      display: none;
+      text-align: center;
+    }
+    .game-over.show { display: block; }
+    .restart-btn {
+      margin-top: 20px;
+      padding: 10px 30px;
+      font-size: 20px;
+      background: #0ff;
+      color: #000;
+      border: none;
+      cursor: pointer;
+      border-radius: 5px;
+      box-shadow: 0 0 20px #0ff;
+    }
+    .restart-btn:hover {
+      background: #fff;
+      box-shadow: 0 0 30px #fff;
+    }
+  </style>
+</head>
+<body>
+  <div class="scene">
+    <canvas id="warp"></canvas>
+    <div class="speed-glow"></div>
+
+    <div class="ship-wrap" id="shipWrap">
+      <div class="ship-align">
+        <div class="ship-rotate" id="shipRotate">
+          <div class="ship" id="ship">
+            <div class="engine-flare"></div>
+            <svg viewBox="0 0 200 260" aria-hidden="true">
+              <defs>
+                <linearGradient id="hullMain" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#4a7ab8"/>
+                  <stop offset="25%" stop-color="#2a4a7a"/>
+                  <stop offset="60%" stop-color="#152040"/>
+                  <stop offset="100%" stop-color="#080d18"/>
+                </linearGradient>
+                <linearGradient id="wingGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#3a5a8a"/>
+                  <stop offset="100%" stop-color="#0d1a30"/>
+                </linearGradient>
+                <linearGradient id="engineGlow" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#ffffff"/>
+                  <stop offset="25%" stop-color="#66ddff"/>
+                  <stop offset="55%" stop-color="#0088ff"/>
+                  <stop offset="100%" stop-color="rgba(0,68,255,0)"/>
+                </linearGradient>
+                <radialGradient id="engineFlame" cx="50%" cy="0%" r="80%">
+                  <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+                  <stop offset="15%" stop-color="#88eeff" stop-opacity="0.7"/>
+                  <stop offset="35%" stop-color="#4488ff" stop-opacity="0.3"/>
+                  <stop offset="100%" stop-color="rgba(0,0,255,0)"/>
+                </radialGradient>
+                <linearGradient id="hullHighlight" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="rgba(255,255,255,0.12)"/>
+                  <stop offset="100%" stop-color="rgba(255,255,255,0)"/>
+                </linearGradient>
+              </defs>
+              <ellipse cx="100" cy="238" rx="70" ry="35" fill="url(#engineFlame)" opacity="0.5"/>
+              <ellipse cx="62" cy="232" rx="24" ry="28" fill="url(#engineGlow)" opacity="0.35"/>
+              <ellipse cx="138" cy="232" rx="24" ry="28" fill="url(#engineGlow)" opacity="0.35"/>
+              <path d="M100 12 L72 55 L58 90 L40 130 L28 180 L50 215 L78 202 L84 178 L96 168 L100 162 L104 168 L116 178 L122 202 L150 215 L172 180 L160 130 L142 90 L128 55 Z" fill="url(#hullMain)" stroke="#5599dd" stroke-width="1.2"/>
+              <path d="M100 18 L100 158" stroke="#6ab0ee" stroke-width="1.8" opacity="0.5"/>
+              <path d="M88 28 Q92 35 88 50" stroke="url(#hullHighlight)" stroke-width="3" fill="none" opacity="0.3"/>
+              <path d="M112 28 Q108 35 112 50" stroke="url(#hullHighlight)" stroke-width="3" fill="none" opacity="0.3"/>
+              <path d="M50 95 L15 138 L8 178 L28 200 L48 186 L62 158 L68 128 Z" fill="url(#wingGrad)" stroke="#4488cc" stroke-width="0.8"/>
+              <path d="M150 95 L185 138 L192 178 L172 200 L152 186 L138 158 L132 128 Z" fill="url(#wingGrad)" stroke="#4488cc" stroke-width="0.8"/>
+              <path d="M48 108 L22 142 L16 172" stroke="#66ddff" stroke-width="1" opacity="0.4" fill="none"/>
+              <path d="M152 108 L178 142 L184 172" stroke="#66ddff" stroke-width="1" opacity="0.4" fill="none"/>
+              <ellipse cx="100" cy="42" rx="11" ry="20" fill="#0a1a2a" stroke="#5599dd" stroke-width="0.8"/>
+              <ellipse cx="100" cy="40" rx="8" ry="16" fill="#1a5599" opacity="0.6"/>
+              <ellipse cx="100" cy="37" rx="5" ry="11" fill="#88ddff" opacity="0.35"/>
+              <path d="M52 188 L46 222 L70 222 L64 188 Z" fill="#152040" stroke="#4488cc" stroke-width="0.8"/>
+              <path d="M148 188 L154 222 L130 222 L136 188 Z" fill="#152040" stroke="#4488cc" stroke-width="0.8"/>
+              <ellipse cx="58" cy="224" rx="12" ry="7" fill="#ff8800" opacity="0.85"/>
+              <ellipse cx="142" cy="224" rx="12" ry="7" fill="#ff8800" opacity="0.85"/>
+              <ellipse cx="58" cy="220" rx="6" ry="4.5" fill="#ffffff" opacity="0.9"/>
+              <ellipse cx="142" cy="220" rx="6" ry="4.5" fill="#ffffff" opacity="0.9"/>
+              <path d="M82 68 L72 102" stroke="#3355aa" stroke-width="0.7" opacity="0.5"/>
+              <path d="M118 68 L128 102" stroke="#3355aa" stroke-width="0.7" opacity="0.5"/>
+              <path d="M88 112 L78 155" stroke="#3355aa" stroke-width="0.7" opacity="0.5"/>
+              <path d="M112 112 L122 155" stroke="#3355aa" stroke-width="0.7" opacity="0.5"/>
+              <circle cx="48" cy="92" r="3" fill="#ff6644" opacity="0.7"/>
+              <circle cx="152" cy="92" r="3" fill="#ff6644" opacity="0.7"/>
+              <path d="M90 85 L95 78 L100 85 L95 92 Z" fill="#5599dd" opacity="0.3"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="vignette"></div>
+    
+    <div class="hud">
+      <div>Score: <span id="score">0</span></div>
+      <div>Health: <span id="health">100</span></div>
+    </div>
+
+    <div class="game-over" id="gameOver">
+      <div>GAME OVER</div>
+      <div style="font-size: 24px; margin-top: 10px;">Final Score: <span id="finalScore">0</span></div>
+      <button class="restart-btn" onclick="location.reload()">RESTART</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("warp");
+    const ctx = canvas.getContext("2d");
+    const shipWrap = document.getElementById("shipWrap");
+    const shipRotate = document.getElementById("shipRotate");
+    const ship = document.getElementById("ship");
+    const scene = document.querySelector(".scene");
+
+    const state = {
+      w: window.innerWidth,
+      h: window.innerHeight,
+      cx: window.innerWidth / 2,
+      cy: window.innerHeight / 2,
+      focal: Math.min(window.innerWidth, window.innerHeight) * 0.72,
+      speed: 24,
+      maxDepth: 1200,
+      shipX: 0,
+      shipY: 0,
+      currentAngle: 0,
+      targetAngle: 0,
+      mouseX: 0,
+      mouseY: 0,
+      keys: {},
+      shipSpeed: 5,
+      lastShot: 0,
+      shootCooldown: 150,
+      aimAngle: 0,
+      isMobile: false,
+      touchId: null,
+      score: 0,
+      health: 100,
+      gameOver: false
+    };
+
+    const stars = [];
+    const galaxies = [];
+    const enemies = [];
+    const lasers = [];
+    const enemyLasers = [];
+    const STAR_COUNT = 900;
+    const GALAXY_COUNT = 16;
+
+    function rand(min, max) { return Math.random() * (max - min) + min; }
+
+    function resetCanvas() {
+      state.w = window.innerWidth;
+      state.h = window.innerHeight;
+      state.cx = state.w / 2;
+      state.cy = state.h / 2;
+      state.focal = Math.min(state.w, state.h) * 0.72;
+      canvas.width = state.w * window.devicePixelRatio;
+      canvas.height = state.h * window.devicePixelRatio;
+      canvas.style.width = `${state.w}px`;
+      canvas.style.height = `${state.h}px`;
+      ctx.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+    }
+    function resetStar(star, fresh) {
+      const spread = Math.max(state.w, state.h) * rand(0.22, 1.15);
+      const angle = Math.random() * Math.PI * 2;
+      star.x = Math.cos(angle) * spread;
+      star.y = Math.sin(angle) * spread;
+      star.z = fresh ? rand(1, state.maxDepth) : state.maxDepth;
+      star.prevX = null;
+      star.prevY = null;
+      star.brightness = rand(0.72, 1);
+      star.width = rand(0.8, 2.2);
+      star.tint = rand(195, 215);
+    }
+
+    function resetGalaxy(galaxy, fresh) {
+      const spread = Math.max(state.w, state.h) * rand(0.15, 0.9);
+      const angle = Math.random() * Math.PI * 2;
+      galaxy.x = Math.cos(angle) * spread;
+      galaxy.y = Math.sin(angle) * spread;
+      galaxy.z = fresh ? rand(200, state.maxDepth) : state.maxDepth;
+      galaxy.size = rand(8, 24);
+      galaxy.hue = rand(185, 310);
+      galaxy.alpha = rand(0.08, 0.22);
+      galaxy.spin = rand(0, Math.PI * 2);
+    }
+
+    function initScene() {
+      stars.length = 0;
+      galaxies.length = 0;
+      for (let i = 0; i < STAR_COUNT; i++) { const s = {}; resetStar(s, true); stars.push(s); }
+      for (let i = 0; i < GALAXY_COUNT; i++) { const g = {}; resetGalaxy(g, true); galaxies.push(g); }
+    }
+
+    function project(x, y, z) {
+      const scale = state.focal / z;
+      return { x: state.cx + x * scale, y: state.cy + y * scale, scale };
+    }
+
+    function drawGalaxy(galaxy) {
+      galaxy.z -= state.speed * 0.35;
+      if (galaxy.z <= 2) { resetGalaxy(galaxy, false); }
+      const p = project(galaxy.x, galaxy.y, galaxy.z);
+      if (p.x < -120 || p.x > state.w + 120 || p.y < -120 || p.y > state.h + 120) { resetGalaxy(galaxy, false); return; }
+      const radius = galaxy.size * p.scale * 2.2;
+      const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius);
+      g.addColorStop(0, "rgba(255,255,255,0.9)");
+      g.addColorStop(0.18, `hsla(${galaxy.hue},100%,82%,${galaxy.alpha})`);
+      g.addColorStop(0.55, `hsla(${galaxy.hue+18},100%,70%,${galaxy.alpha*0.45})`);
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      ctx.translate(p.x, p.y);
+      ctx.rotate(galaxy.spin + p.scale * 4);
+      ctx.scale(1.8, 0.75);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawStar(star) {
+      star.z -= state.speed;
+      if (star.z <= 1) { resetStar(star, false); return; }
+      const p = project(star.x, star.y, star.z);
+      if (p.x < -80 || p.x > state.w + 80 || p.y < -80 || p.y > state.h + 80) { resetStar(star, false); return; }
+      if (star.prevX === null || star.prevY === null) { star.prevX = p.x; star.prevY = p.y; }
+      const dx = p.x - star.prevX;
+      const dy = p.y - star.prevY;
+      const streak = Math.hypot(dx, dy);
+      if (streak > 0.05) {
+        const tailX = p.x - dx * 2.3;
+        const tailY = p.y - dy * 2.3;
+        const width = Math.max(0.6, star.width * p.scale * 1.4);
+        const alpha = Math.min(1, star.brightness * (0.26 + p.scale * 0.8));
+        const g = ctx.createLinearGradient(tailX, tailY, p.x, p.y);
+        g.addColorStop(0, "rgba(255,255,255,0)");
+        g.addColorStop(0.45, `hsla(${star.tint},100%,82%,${alpha*0.45})`);
+        g.addColorStop(1, `rgba(255,255,255,${alpha})`);
+        ctx.strokeStyle = g;
+        ctx.lineWidth = width;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(tailX, tailY);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = `rgba(255,255,255,${star.brightness})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      star.prevX = p.x;
+      star.prevY = p.y;
+    }
+    function render() {
+      ctx.clearRect(0, 0, state.w, state.h);
+      for (let i = 0; i < galaxies.length; i++) drawGalaxy(galaxies[i]);
+      for (let i = 0; i < stars.length; i++) drawStar(stars[i]);
+      requestAnimationFrame(render);
+    }
+
+    function updateShipPosition() {
+      if (state.gameOver) return;
+      
+      // Mouse control - smooth follow
+      const dx = state.mouseX - state.shipX;
+      const dy = state.mouseY - state.shipY;
+      
+      // Only update aim angle if moving significantly
+      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+        state.aimAngle = Math.atan2(dy, dx);
+      }
+      
+      state.shipX += dx * 0.1;
+      state.shipY += dy * 0.1;
+      
+      shipWrap.style.left = state.shipX + 'px';
+      shipWrap.style.top = state.shipY + 'px';
+      
+      // Point ship in direction of movement
+      state.targetAngle = state.aimAngle * 180 / Math.PI + 90;
+      let diff = state.targetAngle - state.currentAngle;
+      if (diff > 180) diff -= 360;
+      if (diff < -180) diff += 360;
+      state.currentAngle += diff * 0.15;
+      shipRotate.style.transform = `rotate(${state.currentAngle}deg)`;
+    }
+
+    function initShip() {
+      state.shipX = state.cx;
+      state.shipY = state.cy * 1.2;
+      state.mouseX = state.shipX;
+      state.mouseY = state.shipY;
+      state.aimAngle = 0;
+      state.isMobile = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+      shipWrap.style.left = state.shipX + 'px';
+      shipWrap.style.top = state.shipY + 'px';
+    }
+
+    // Enemy creation
+    function createEnemy() {
+      if (state.gameOver) return;
+      const enemy = document.createElement('div');
+      enemy.className = 'enemy';
+      enemy.innerHTML = `
+        <svg viewBox="0 0 100 100">
+          <defs>
+            <linearGradient id="enemyGrad${Date.now()}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#8a3a3a"/>
+              <stop offset="100%" stop-color="#300d0d"/>
+            </linearGradient>
+          </defs>
+          <polygon points="50,10 70,40 90,50 70,60 50,90 30,60 10,50 30,40" fill="url(#enemyGrad${Date.now()})" stroke="#cc4444" stroke-width="2"/>
+          <circle cx="50" cy="50" r="8" fill="#ff0000" opacity="0.8"/>
+        </svg>
+      `;
+      const x = Math.random() * state.w;
+      const y = -50;
+      enemy.style.left = x + 'px';
+      enemy.style.top = y + 'px';
+      scene.appendChild(enemy);
+      
+      enemies.push({
+        element: enemy,
+        x: x,
+        y: y,
+        vx: (state.shipX - x) * 0.001,
+        vy: 2,
+        health: 2,
+        lastShot: Date.now()
+      });
+    }
+
+    // Laser creation
+    function shootLaser() {
+      if (state.gameOver) return;
+      
+      const now = Date.now();
+      if (now - state.lastShot < state.shootCooldown) return;
+      state.lastShot = now;
+      
+      // Calculate the tip of the ship in the direction it's facing
+      const angleRad = state.aimAngle;
+      const shipLength = 45;
+      const tipX = state.shipX + Math.cos(angleRad) * shipLength;
+      const tipY = state.shipY + Math.sin(angleRad) * shipLength;
+      
+      const laser = document.createElement('div');
+      laser.className = 'laser';
+      laser.style.left = tipX + 'px';
+      laser.style.top = tipY + 'px';
+      
+      // Shoot in the direction the ship is facing
+      const laserAngle = state.aimAngle * 180 / Math.PI + 90;
+      laser.style.transform = `rotate(${laserAngle}deg)`;
+      
+      scene.appendChild(laser);
+      
+      lasers.push({
+        element: laser,
+        x: tipX,
+        y: tipY,
+        vx: Math.cos(angleRad) * 15,
+        vy: Math.sin(angleRad) * 15,
+        angle: laserAngle
+      });
+    }
+
+    function enemyShoot(enemy) {
+      if (state.gameOver) return;
+      const laser = document.createElement('div');
+      laser.className = 'laser enemy-laser';
+      laser.style.left = enemy.x + 'px';
+      laser.style.top = enemy.y + 'px';
+      scene.appendChild(laser);
+      
+      enemyLasers.push({
+        element: laser,
+        x: enemy.x,
+        y: enemy.y
+      });
+    }
+    function createExplosion(x, y) {
+      const explosion = document.createElement('div');
+      explosion.className = 'explosion';
+      explosion.style.left = (x - 30) + 'px';
+      explosion.style.top = (y - 30) + 'px';
+      scene.appendChild(explosion);
+      setTimeout(() => explosion.remove(), 500);
+    }
+
+    function createHitImpact(x, y) {
+      const impact = document.createElement('div');
+      impact.className = 'hit-impact';
+      impact.style.left = (x - 20) + 'px';
+      impact.style.top = (y - 20) + 'px';
+      scene.appendChild(impact);
+      setTimeout(() => impact.remove(), 300);
+    }
+
+    function flashEnemy(enemy) {
+      enemy.element.style.animation = 'hit-flash 0.2s ease-out, hit-shake 0.2s ease-out';
+      setTimeout(() => {
+        enemy.element.style.animation = '';
+      }, 200);
+    }
+
+    function checkCollision(x1, y1, x2, y2, distance) {
+      const dx = x1 - x2;
+      const dy = y1 - y2;
+      return Math.sqrt(dx * dx + dy * dy) < distance;
+    }
+
+    function updateGame() {
+      if (state.gameOver) return;
+      
+      updateShipPosition();
+      
+      // Update lasers
+      for (let i = lasers.length - 1; i >= 0; i--) {
+        const laser = lasers[i];
+        laser.x += laser.vx;
+        laser.y += laser.vy;
+        laser.element.style.left = laser.x + 'px';
+        laser.element.style.top = laser.y + 'px';
+        laser.element.style.transform = `rotate(${laser.angle}deg)`;
+        
+        // Remove if off screen
+        if (laser.x < -50 || laser.x > state.w + 50 || laser.y < -50 || laser.y > state.h + 50) {
+          laser.element.remove();
+          lasers.splice(i, 1);
+          continue;
+        }
+        
+        // Check collision with enemies
+        for (let j = enemies.length - 1; j >= 0; j--) {
+          const enemy = enemies[j];
+          if (checkCollision(laser.x, laser.y, enemy.x, enemy.y, 40)) {
+            enemy.health--;
+            laser.element.remove();
+            lasers.splice(i, 1);
+            
+            // Hit feedback
+            createHitImpact(enemy.x, enemy.y);
+            flashEnemy(enemy);
+            
+            if (enemy.health <= 0) {
+              createExplosion(enemy.x, enemy.y);
+              enemy.element.remove();
+              enemies.splice(j, 1);
+              state.score += 10;
+              document.getElementById('score').textContent = state.score;
+            }
+            break;
+          }
+        }
+      }
+      // Update enemy lasers
+      for (let i = enemyLasers.length - 1; i >= 0; i--) {
+        const laser = enemyLasers[i];
+        laser.y += 8;
+        laser.element.style.top = laser.y + 'px';
+        
+        if (laser.y > state.h + 20) {
+          laser.element.remove();
+          enemyLasers.splice(i, 1);
+          continue;
+        }
+        
+        // Check collision with player
+        if (checkCollision(laser.x, laser.y, state.shipX, state.shipY, 50)) {
+          laser.element.remove();
+          enemyLasers.splice(i, 1);
+          state.health -= 10;
+          document.getElementById('health').textContent = state.health;
+          
+          if (state.health <= 0) {
+            endGame();
+          }
+        }
+      }
+      
+      // Update enemies
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const enemy = enemies[i];
+        enemy.x += enemy.vx;
+        enemy.y += enemy.vy;
+        enemy.element.style.left = enemy.x + 'px';
+        enemy.element.style.top = enemy.y + 'px';
+        
+        // Enemy shooting
+        if (Date.now() - enemy.lastShot > 1500 && enemy.y > 50 && enemy.y < state.h - 100) {
+          enemyShoot(enemy);
+          enemy.lastShot = Date.now();
+        }
+        
+        // Remove if off screen
+        if (enemy.y > state.h + 50) {
+          enemy.element.remove();
+          enemies.splice(i, 1);
+        }
+        
+        // Check collision with player
+        if (checkCollision(enemy.x, enemy.y, state.shipX, state.shipY, 60)) {
+          createExplosion(enemy.x, enemy.y);
+          enemy.element.remove();
+          enemies.splice(i, 1);
+          state.health -= 20;
+          document.getElementById('health').textContent = state.health;
+          
+          if (state.health <= 0) {
+            endGame();
+          }
+        }
+      }
+    }
+    function endGame() {
+      state.gameOver = true;
+      document.getElementById('finalScore').textContent = state.score;
+      document.getElementById('gameOver').classList.add('show');
+    }
+
+    // Event listeners
+    document.addEventListener('keydown', (e) => {
+      state.keys[e.key] = true;
+      if (e.code === 'Space' && !state.gameOver) {
+        e.preventDefault();
+        shootLaser();
+      }
+    });
+
+    document.addEventListener('keyup', (e) => {
+      state.keys[e.key] = false;
+    });
+
+    // Auto-fire when holding space
+    setInterval(() => {
+      if (state.keys[' '] && !state.gameOver) {
+        shootLaser();
+      }
+    }, 50);
+
+    // Mouse events
+    document.addEventListener('mousemove', (e) => {
+      state.mouseX = e.clientX;
+      state.mouseY = e.clientY;
+    });
+
+    document.addEventListener('click', () => {
+      if (!state.gameOver) {
+        shootLaser();
+      }
+    });
+
+    // Touch events for mobile
+    document.addEventListener('touchstart', (e) => {
+      if (state.gameOver) return;
+      e.preventDefault();
+      const touch = e.touches[0];
+      state.touchId = touch.identifier;
+      state.mouseX = touch.clientX;
+      state.mouseY = touch.clientY;
+    }, { passive: false });
+
+    document.addEventListener('touchmove', (e) => {
+      if (state.gameOver) return;
+      e.preventDefault();
+      for (let i = 0; i < e.touches.length; i++) {
+        if (e.touches[i].identifier === state.touchId) {
+          state.mouseX = e.touches[i].clientX;
+          state.mouseY = e.touches[i].clientY;
+          break;
+        }
+      }
+    }, { passive: false });
+
+    document.addEventListener('touchend', (e) => {
+      if (state.gameOver) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === state.touchId) {
+          state.touchId = null;
+          break;
+        }
+      }
+    });
+
+    // Auto-shoot on mobile
+    if (state.isMobile) {
+      setInterval(() => {
+        if (!state.gameOver && state.touchId !== null) {
+          shootLaser();
+        }
+      }, 200);
+    }
+
+    // Initialize
+    resetCanvas();
+    initScene();
+    initShip();
+    render();
+
+    // Game loop
+    setInterval(updateGame, 1000 / 60);
+
+    // Spawn enemies
+    setInterval(() => {
+      if (!state.gameOver && enemies.length < 8) {
+        createEnemy();
+      }
+    }, 2000);
+
+    // Engine flare animation
+    setInterval(() => {
+      const flare = document.querySelector('.engine-flare');
+      if (flare) {
+        flare.style.opacity = 0.3 + Math.random() * 0.3;
+        flare.style.transform = `translateX(-50%) scaleX(${0.85 + Math.random() * 0.3})`;
+      }
+    }, 100);
+    window.addEventListener("resize", () => {
+      resetCanvas();
+      initScene();
+      state.cx = state.w / 2;
+      state.cy = state.h / 2;
+    });
+
+    // Prevent pull-to-refresh and other mobile gestures
+    document.body.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+    }, { passive: false });
+
+    // Prevent zoom on double tap
+    let lastTouchEnd = 0;
+    document.addEventListener('touchend', (e) => {
+      const now = Date.now();
+      if (now - lastTouchEnd <= 300) {
+        e.preventDefault();
+      }
+      lastTouchEnd = now;
+    }, false);
+  </script>
+</body>
+</html>
